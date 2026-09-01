@@ -1,0 +1,115 @@
+version: '3.8'
+
+services:
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - api
+      - dashboard
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: leadprospector
+      POSTGRES_USER: leadprospector
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    secrets:
+      - postgres_password
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+
+  redis:
+    image: redis:7-alpine
+    volumes:
+      - redis_data:/data
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  api:
+    build: .
+    command: uvicorn leadprospector.api:app --host 0.0.0.0 --port 8000 --workers 4
+    environment:
+      DATABASE_URL: postgresql+asyncpg://leadprospector:@postgres:5432/leadprospector
+      REDIS_URL: redis://redis:6379
+      OPENAI_API_KEY_FILE: /run/secrets/openai_key
+      WHATSAPP_PROVIDER: ${WHATSAPP_PROVIDER}
+      WHATSAPP_PHONE_NUMBER_FILE: /run/secrets/whatsapp_phone
+      WHATSAPP_BUSINESS_API_TOKEN_FILE: /run/secrets/whatsapp_token
+      WHATSAPP_BUSINESS_API_PHONE_ID_FILE: /run/secrets/whatsapp_phone_id
+      EMAIL_SMTP_PASSWORD_FILE: /run/secrets/email_password
+      LOG_LEVEL: INFO
+    deploy:
+      replicas: 2
+      resources:
+        limits:
+          memory: 1G
+    secrets:
+      - openai_key
+      - whatsapp_phone
+      - whatsapp_token
+      - whatsapp_phone_id
+      - email_password
+
+  worker:
+    build: .
+    command: leadprospector run --continuous
+    environment:
+      DATABASE_URL: postgresql+asyncpg://leadprospector:@postgres:5432/leadprospector
+      REDIS_URL: redis://redis:6379
+      OPENAI_API_KEY_FILE: /run/secrets/openai_key
+      WHATSAPP_PROVIDER: ${WHATSAPP_PROVIDER}
+      WHATSAPP_PHONE_NUMBER_FILE: /run/secrets/whatsapp_phone
+      WHATSAPP_BUSINESS_API_TOKEN_FILE: /run/secrets/whatsapp_token
+      WHATSAPP_BUSINESS_API_PHONE_ID_FILE: /run/secrets/whatsapp_phone_id
+      EMAIL_SMTP_PASSWORD_FILE: /run/secrets/email_password
+      LOG_LEVEL: INFO
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+    secrets:
+      - openai_key
+      - whatsapp_phone
+      - whatsapp_token
+      - whatsapp_phone_id
+      - email_password
+
+  dashboard:
+    build: .
+    command: streamlit run leadprospector/analytics/dashboard.py --server.port 8501 --server.address 0.0.0.0
+    environment:
+      DATABASE_URL: postgresql+asyncpg://leadprospector:@postgres:5432/leadprospector
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+volumes:
+  postgres_data:
+  redis_data:
+
+secrets:
+  postgres_password:
+    external: true
+  openai_key:
+    external: true
+  whatsapp_phone:
+    external: true
+  whatsapp_token:
+    external: true
+  whatsapp_phone_id:
+    external: true
+  email_password:
+    external: true

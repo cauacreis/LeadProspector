@@ -1,0 +1,101 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: leadprospector
+      POSTGRES_USER: leadprospector
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-leadprospector}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U leadprospector"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build: .
+    command: uvicorn leadprospector.api:app --host 0.0.0.0 --port 8000
+    environment:
+      DATABASE_URL: postgresql+asyncpg://leadprospector:${POSTGRES_PASSWORD:-leadprospector}@postgres:5432/leadprospector
+      REDIS_URL: redis://redis:6379
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+      WHATSAPP_PROVIDER: ${WHATSAPP_PROVIDER:-baileys}
+      WHATSAPP_PHONE_NUMBER: ${WHATSAPP_PHONE_NUMBER}
+      WHATSAPP_BUSINESS_API_TOKEN: ${WHATSAPP_BUSINESS_API_TOKEN}
+      WHATSAPP_BUSINESS_API_PHONE_ID: ${WHATSAPP_BUSINESS_API_PHONE_ID}
+      EMAIL_SMTP_HOST: ${EMAIL_SMTP_HOST}
+      EMAIL_SMTP_USER: ${EMAIL_SMTP_USER}
+      EMAIL_SMTP_PASSWORD: ${EMAIL_SMTP_PASSWORD}
+      EMAIL_FROM_EMAIL: ${EMAIL_FROM_EMAIL}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./baileys_session:/app/baileys_session
+      - ./data:/app/data
+
+  worker:
+    build: .
+    command: leadprospector run --continuous
+    environment:
+      DATABASE_URL: postgresql+asyncpg://leadprospector:${POSTGRES_PASSWORD:-leadprospector}@postgres:5432/leadprospector
+      REDIS_URL: redis://redis:6379
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+      WHATSAPP_PROVIDER: ${WHATSAPP_PROVIDER:-baileys}
+      WHATSAPP_PHONE_NUMBER: ${WHATSAPP_PHONE_NUMBER}
+      WHATSAPP_BUSINESS_API_TOKEN: ${WHATSAPP_BUSINESS_API_TOKEN}
+      WHATSAPP_BUSINESS_API_PHONE_ID: ${WHATSAPP_BUSINESS_API_PHONE_ID}
+      EMAIL_SMTP_HOST: ${EMAIL_SMTP_HOST}
+      EMAIL_SMTP_USER: ${EMAIL_SMTP_USER}
+      EMAIL_SMTP_PASSWORD: ${EMAIL_SMTP_PASSWORD}
+      EMAIL_FROM_EMAIL: ${EMAIL_FROM_EMAIL}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./baileys_session:/app/baileys_session
+      - ./data:/app/data
+
+  dashboard:
+    build: .
+    command: streamlit run leadprospector/analytics/dashboard.py --server.port 8501 --server.address 0.0.0.0
+    environment:
+      DATABASE_URL: postgresql+asyncpg://leadprospector:${POSTGRES_PASSWORD:-leadprospector}@postgres:5432/leadprospector
+    ports:
+      - "8501:8501"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  redis_data:
