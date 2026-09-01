@@ -1,9 +1,10 @@
 import json
+import re
 from typing import Optional
-from openai import AsyncOpenAI
 from loguru import logger
 
 from leadprospector.config import settings
+from leadprospector.ai.client import get_chat_client
 from leadprospector.qualification.icp import ICPProfile, parse_icp_description
 from leadprospector.discovery.base import RawLead
 
@@ -11,10 +12,7 @@ from leadprospector.discovery.base import RawLead
 class LeadScorer:
     def __init__(self, icp: ICPProfile = None):
         self.icp = icp or DEFAULT_ICP
-        self.client = AsyncOpenAI(
-            api_key=settings.ai.api_key,
-            base_url=settings.ai.base_url,
-        )
+        self.client = get_chat_client()
 
     async def score(self, lead: RawLead) -> tuple[float, str, dict]:
         icp_score, icp_reasons = self.icp.evaluate(self._lead_to_dict(lead))
@@ -54,18 +52,26 @@ class LeadScorer:
         prompt = self._build_prompt(lead)
 
         try:
-            response = await self.client.chat.completions.create(
-                model=settings.ai.model,
-                temperature=0.3,
-                max_tokens=500,
-                response_format={"type": "json_object"},
-                messages=[
+            kwargs = {
+                "model": settings.ai.model,
+                "temperature": 0.3,
+                "max_tokens": 500,
+                "messages": [
                     {"role": "system", "content": "You are an expert B2B lead qualification analyst. Score leads 0-100 based on fit."},
                     {"role": "user", "content": prompt},
                 ],
-            )
+            }
+            if settings.ai.provider not in ["anthropic"]:
+                kwargs["response_format"] = {"type": "json_object"}
 
-            result = json.loads(response.choices[0].message.content)
+            response = await self.client.chat.completions.create(**kwargs)
+
+            content = response.choices[0].message.content
+            if settings.ai.provider == "anthropic":
+                json_match = re.search(r'\{.*\}', content, re.DOTALL)
+                content = json_match.group(0) if json_match else content
+
+            result = json.loads(content)
             return (
                 result.get("score", 50),
                 result.get("reasoning", ""),
@@ -114,10 +120,7 @@ Return JSON:
 
 class IntentDetector:
     def __init__(self):
-        self.client = AsyncOpenAI(
-            api_key=settings.ai.api_key,
-            base_url=settings.ai.base_url,
-        )
+        self.client = get_chat_client()
 
     async def detect(self, text: str, lead: RawLead = None) -> tuple[float, list[str]]:
         if not settings.ai.api_key or not text.strip():
@@ -140,18 +143,26 @@ Return JSON:
 """
 
         try:
-            response = await self.client.chat.completions.create(
-                model=settings.ai.model,
-                temperature=0.2,
-                max_tokens=300,
-                response_format={"type": "json_object"},
-                messages=[
+            kwargs = {
+                "model": settings.ai.model,
+                "temperature": 0.2,
+                "max_tokens": 300,
+                "messages": [
                     {"role": "system", "content": "You are a buying intent detection expert."},
                     {"role": "user", "content": prompt},
                 ],
-            )
+            }
+            if settings.ai.provider not in ["anthropic"]:
+                kwargs["response_format"] = {"type": "json_object"}
 
-            result = json.loads(response.choices[0].message.content)
+            response = await self.client.chat.completions.create(**kwargs)
+
+            content = response.choices[0].message.content
+            if settings.ai.provider == "anthropic":
+                json_match = re.search(r'\{.*\}', content, re.DOTALL)
+                content = json_match.group(0) if json_match else content
+
+            result = json.loads(content)
             return result.get("intent_score", 0.0), result.get("signals", [])
 
         except Exception as e:

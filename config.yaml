@@ -92,13 +92,15 @@ scheduler:
   cleanup_interval_hours: 168
 
 ai:
-  provider: "openai"
+  provider: "openai"  # openai, openrouter, ollama, gemini, groq, anthropic, deepseek, together, fireworks, perplexity
   api_key: ""
-  base_url: "https://api.openai.com/v1"
+  base_url: ""  # auto-resolved based on provider if empty
   model: "gpt-4o-mini"
   temperature: 0.7
   max_tokens: 2000
   embedding_model: "text-embedding-3-small"
+  embedding_base_url: ""  # auto-resolved if empty
+  embedding_api_key: ""   # uses api_key if empty
 
 log_level: "INFO"
 data_dir: "./data"

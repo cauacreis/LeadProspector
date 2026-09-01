@@ -8,6 +8,7 @@ from leadprospector.crm import PipelineManager, create_pipeline_manager, crm_int
 from leadprospector.analytics import get_analytics
 from leadprospector.scheduler import scheduler
 from leadprospector.knowledge import knowledge_base, seed_knowledge_base
+from leadprospector.ai import get_chat_client, get_embedding_client, create_embedding, get_provider_info
 
 __version__ = "0.1.0"
 
@@ -38,4 +39,8 @@ __all__ = [
     "scheduler",
     "knowledge_base",
     "seed_knowledge_base",
+    "get_chat_client",
+    "get_embedding_client",
+    "create_embedding",
+    "get_provider_info",
 ]
