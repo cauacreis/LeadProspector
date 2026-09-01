@@ -1,5 +1,6 @@
 from typing import Optional, Callable
 from datetime import datetime, timedelta
+from sqlalchemy import select, and_
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.interval import IntervalTrigger
 from apscheduler.triggers.cron import CronTrigger
@@ -8,7 +9,7 @@ from loguru import logger
 from leadprospector.config import settings
 from leadprospector.database import get_session
 from leadprospector.database.models import Lead, LeadStatus
-from leadprospector.discovery import discover_leads, ScraperRegistry
+from leadprospector.discovery import discover_leads, ScraperRegistry, run_discovery_cycle
 from leadprospector.qualification import qualify_lead, enrich_lead
 from leadprospector.conversation import conversation_engine
 from leadprospector.channels.whatsapp import whatsapp_manager, session_manager
@@ -67,50 +68,10 @@ class LeadProspectorScheduler:
             logger.info("Scheduler stopped")
 
     async def discovery_job(self):
-        logger.info("Running discovery job...")
+        logger.info("Running discovery job with AI strategies...")
         try:
-            async with get_session() as session:
-                pipeline = PipelineManager(session)
-
-                for source_name in settings.discovery.sources:
-                    scraper = ScraperRegistry.get(source_name)
-                    if not scraper:
-                        continue
-
-                    for keyword in settings.discovery.google_maps_keywords or ["SaaS companies"]:
-                        if not scraper.can_scrape(10):
-                            break
-
-                        leads = await scraper.search(keyword, limit=10)
-                        for raw_lead in leads:
-                            existing = await session.execute(
-                                select(Lead).where(Lead.email == raw_lead.email) if raw_lead.email else select(Lead).where(Lead.phone == raw_lead.phone)
-                            )
-                            if existing.scalar_one_or_none():
-                                continue
-
-                            lead_data = {
-                                "source": raw_lead.source,
-                                "source_id": raw_lead.source_id,
-                                "email": raw_lead.email,
-                                "phone": raw_lead.phone,
-                                "whatsapp": raw_lead.whatsapp,
-                                "linkedin_url": raw_lead.linkedin_url,
-                                "first_name": raw_lead.first_name,
-                                "last_name": raw_lead.last_name,
-                                "full_name": raw_lead.full_name,
-                                "title": raw_lead.title,
-                                "company": raw_lead.company,
-                                "company_domain": raw_lead.company_domain,
-                                "industry": raw_lead.industry,
-                                "company_size": raw_lead.company_size,
-                                "location": raw_lead.location,
-                                "country": raw_lead.country,
-                                "raw_data": raw_lead.raw_data,
-                            }
-                            await pipeline.create_lead(lead_data)
-
-            logger.info("Discovery job completed")
+            report = await run_discovery_cycle()
+            logger.info(f"Discovery job completed: {report.total_leads_found} leads found, {report.total_leads_saved} saved")
         except Exception as e:
             logger.error(f"Discovery job failed: {e}")
 
