@@ -11,7 +11,10 @@ from loguru import logger
 
 from leadprospector.config import settings, load_config_from_yaml
 from leadprospector.database import init_db, close_db
-from leadprospector.discovery import discover_leads, ScraperRegistry
+from leadprospector.discovery import (
+    discover_leads, ScraperRegistry, 
+    get_search_strategies, run_discovery_cycle, run_strategy_by_name
+)
 from leadprospector.qualification import qualify_lead, enrich_lead
 from leadprospector.conversation import conversation_engine
 from leadprospector.channels.whatsapp import whatsapp_manager, session_manager
@@ -445,6 +448,158 @@ def config_show():
         f"Database: {settings.crm.type}",
         title="Configuration",
     ))
+
+
+@app.command()
+def strategies(
+    show_keywords: bool = typer.Option(False, "--keywords", "-k", help="Show keywords for each strategy"),
+):
+    """List all AI-generated search strategies."""
+    setup_logging()
+
+    async def _strategies():
+        strategies = await get_search_strategies()
+
+        table = Table(title=f"Search Strategies ({len(strategies)})")
+        table.add_column("Name", style="cyan")
+        table.add_column("Priority", style="yellow")
+        table.add_column("Sources", style="green")
+        table.add_column("Description", style="white")
+        table.add_column("Keywords", style="blue")
+
+        for s in strategies:
+            kw_display = ", ".join(s.keywords[:3]) + ("..." if len(s.keywords) > 3 else "")
+            if not show_keywords:
+                kw_display = f"{len(s.keywords)} keywords"
+            
+            table.add_row(
+                s.name,
+                str(s.priority),
+                ", ".join(s.sources),
+                s.description[:60] + "..." if len(s.description) > 60 else s.description,
+                kw_display,
+            )
+
+        console.print(table)
+
+    asyncio.run(_strategies())
+
+
+@app.command()
+def discover_full(
+    force_refresh: bool = typer.Option(False, "--refresh", help="Regenerate AI strategies"),
+    max_concurrent: int = typer.Option(3, "--concurrent", "-c", help="Max concurrent jobs"),
+):
+    """Run full autonomous discovery cycle with AI-generated strategies."""
+    setup_logging()
+
+    async def _discover_full():
+        await init_db()
+        console.print("[cyan]Starting full discovery cycle with AI strategies...[/cyan]")
+        
+        with Progress(SpinnerColumn(), TextColumn("[progress.description]{task.description}"), console=console) as progress:
+            task = progress.add_task("Generating strategies...", total=None)
+            from leadprospector.discovery.orchestrator import DiscoveryOrchestrator
+            orchestrator = DiscoveryOrchestrator(max_concurrent=max_concurrent)
+            progress.update(task, description="Running discovery...")
+            report = await orchestrator.run_full_discovery(force_refresh_strategies=force_refresh)
+        
+        console.print(Panel.fit(
+            f"Strategies: {report.total_strategies}\n"
+            f"Keywords: {report.total_keywords}\n"
+            f"Leads Found: {report.total_leads_found}\n"
+            f"Leads Saved: {report.total_leads_saved}\n"
+            f"Duration: {(report.completed_at - report.started_at).total_seconds():.0f}s",
+            title="Discovery Complete",
+        ))
+        
+        if report.errors:
+            console.print(f"[yellow]Errors: {len(report.errors)}[/yellow]")
+            for err in report.errors[:5]:
+                console.print(f"  - {err}")
+
+    asyncio.run(_discover_full())
+
+
+@app.command()
+def discover_strategy(
+    strategy_name: str = typer.Argument(..., help="Strategy name to run"),
+):
+    """Run a specific discovery strategy by name."""
+    setup_logging()
+
+    async def _discover_strategy():
+        await init_db()
+        console.print(f"[cyan]Running strategy: {strategy_name}[/cyan]")
+        
+        with Progress(SpinnerColumn(), TextColumn("[progress.description]{task.description}"), console=console) as progress:
+            task = progress.add_task(f"Running {strategy_name}...", total=None)
+            report = await run_strategy_by_name(strategy_name)
+            progress.update(task, description="Complete!")
+        
+        console.print(Panel.fit(
+            f"Keywords: {report.total_keywords}\n"
+            f"Leads Found: {report.total_leads_found}\n"
+            f"Leads Saved: {report.total_leads_saved}",
+            title=f"Strategy: {strategy_name}",
+        ))
+
+    asyncio.run(_discover_strategy())
+
+
+@app.command()
+def apollo_enrich(
+    email: Optional[str] = typer.Option(None, "--email", help="Email to enrich"),
+    linkedin_url: Optional[str] = typer.Option(None, "--linkedin", help="LinkedIn URL to enrich"),
+    domain: Optional[str] = typer.Option(None, "--domain", help="Company domain to enrich"),
+):
+    """Enrich person/company using Apollo.io."""
+    setup_logging()
+
+    if not any([email, linkedin_url, domain]):
+        console.print("[red]Provide --email, --linkedin, or --domain[/red]")
+        return
+
+    async def _apollo_enrich():
+        await init_db()
+        from leadprospector.discovery.apis import ApolloScraper
+        
+        apollo = ApolloScraper()
+        
+        with Progress(SpinnerColumn(), TextColumn("[progress.description]{task.description}"), console=console) as progress:
+            task = progress.add_task("Enriching with Apollo...", total=None)
+            
+            if email:
+                lead = await apollo.enrich_person(email=email)
+            elif linkedin_url:
+                lead = await apollo.enrich_person(linkedin_url=linkedin_url)
+            elif domain:
+                company = await apollo.enrich_company(domain)
+                if company:
+                    console.print(f"[green]Company enriched: {company.get('name')}[/green]")
+                    console.print(f"  Domain: {company.get('domain')}")
+                    console.print(f"  Employees: {company.get('estimated_num_employees')}")
+                    console.print(f"  Industry: {company.get('industry')}")
+                    console.print(f"  Tech Stack: {[t.get('name') for t in company.get('technologies', [])[:5]]}")
+                    console.print(f"  Funding: {company.get('funding_data', {}).get('total_funding')}")
+                return
+            
+            progress.update(task, description="Complete!")
+        
+        if lead:
+            console.print(f"[green]Person enriched:[/green]")
+            console.print(f"  Name: {lead.first_name} {lead.last_name}")
+            console.print(f"  Title: {lead.title}")
+            console.print(f"  Company: {lead.company}")
+            console.print(f"  Email: {lead.email}")
+            console.print(f"  Phone: {lead.phone}")
+            console.print(f"  LinkedIn: {lead.linkedin_url}")
+            console.print(f"  Tech Stack: {lead.raw_data.get('tech_stack', [])[:5]}")
+            console.print(f"  Intent Signals: {lead.raw_data.get('intent_signals', {})}")
+        else:
+            console.print("[yellow]No data found[/yellow]")
+
+    asyncio.run(_apollo_enrich())
 
 
 if __name__ == "__main__":

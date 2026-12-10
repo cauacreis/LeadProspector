@@ -18,7 +18,13 @@ icp:
 discovery:
   sources:
     - "google_maps"
-    - "linkedin"
+    - "apollo"
+    - "hunter"
+    - "clearbit"
+    - "crunchbase"
+    - "harmonic"
+    - "builtwith"
+    - "website"
   daily_limit: 100
   geo:
     - "US"
@@ -34,6 +40,10 @@ discovery:
     - "B2B software"
     - "CTO"
     - "VP Engineering"
+  # Advanced discovery settings
+  use_ai_keywords: true
+  max_concurrent_jobs: 3
+  max_results_per_strategy: 20
 
 qualification:
   min_score: 70
@@ -92,13 +102,15 @@ scheduler:
   cleanup_interval_hours: 168
 
 ai:
-  provider: "openai"
+  provider: "openai"  # openai, openrouter, ollama, gemini, groq, anthropic, deepseek, together, fireworks, perplexity
   api_key: ""
-  base_url: "https://api.openai.com/v1"
+  base_url: ""  # auto-resolved based on provider if empty
   model: "gpt-4o-mini"
   temperature: 0.7
   max_tokens: 2000
   embedding_model: "text-embedding-3-small"
+  embedding_base_url: ""  # auto-resolved if empty
+  embedding_api_key: ""   # uses api_key if empty
 
 log_level: "INFO"
 data_dir: "./data"

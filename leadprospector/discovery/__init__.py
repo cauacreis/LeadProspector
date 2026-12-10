@@ -1,8 +1,19 @@
 from leadprospector.discovery.base import BaseScraper, RawLead, ScraperRegistry
 from leadprospector.discovery.google_maps import GoogleMapsScraper
 from leadprospector.discovery.linkedin import LinkedInScraper
-from leadprospector.discovery.apis import ApolloScraper, HunterScraper, ClearbitScraper
+from leadprospector.discovery.apis import (
+    ApolloScraper, HunterScraper, ClearbitScraper,
+    CrunchbaseScraper, HarmonicScraper, BuiltWithScraper
+)
 from leadprospector.discovery.website import WebsiteCrawler
+from leadprospector.discovery.keyword_generator import (
+    KeywordGenerator, SearchStrategy, 
+    get_search_strategies, get_fallback_strategies
+)
+from leadprospector.discovery.orchestrator import (
+    DiscoveryOrchestrator, DiscoveryJob, DiscoveryReport,
+    run_discovery_cycle, run_strategy_by_name
+)
 
 __all__ = [
     "BaseScraper",
@@ -13,7 +24,19 @@ __all__ = [
     "ApolloScraper",
     "HunterScraper",
     "ClearbitScraper",
+    "CrunchbaseScraper",
+    "HarmonicScraper",
+    "BuiltWithScraper",
     "WebsiteCrawler",
+    "KeywordGenerator",
+    "SearchStrategy",
+    "get_search_strategies",
+    "get_fallback_strategies",
+    "DiscoveryOrchestrator",
+    "DiscoveryJob",
+    "DiscoveryReport",
+    "run_discovery_cycle",
+    "run_strategy_by_name",
 ]
 
 

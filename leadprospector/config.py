@@ -88,13 +88,64 @@ class SchedulerConfig(BaseSettings):
 
 
 class AIConfig(BaseSettings):
-    provider: Literal["openai", "openrouter", "ollama"] = "openai"
+    provider: Literal[
+        "openai",
+        "openrouter",
+        "ollama",
+        "gemini",
+        "groq",
+        "anthropic",
+        "deepseek",
+        "together",
+        "fireworks",
+        "perplexity",
+    ] = "openai"
     api_key: str = ""
-    base_url: str = "https://api.openai.com/v1"
+    base_url: str = ""
     model: str = "gpt-4o-mini"
     temperature: float = 0.7
     max_tokens: int = 2000
     embedding_model: str = "text-embedding-3-small"
+    embedding_base_url: str = ""
+    embedding_api_key: str = ""
+
+    @property
+    def resolved_base_url(self) -> str:
+        if self.base_url:
+            return self.base_url
+        urls = {
+            "openai": "https://api.openai.com/v1",
+            "openrouter": "https://openrouter.ai/api/v1",
+            "ollama": "http://localhost:11434/v1",
+            "gemini": "https://generativelanguage.googleapis.com/v1beta/openai/",
+            "groq": "https://api.groq.com/openai/v1",
+            "anthropic": "https://api.anthropic.com/v1",
+            "deepseek": "https://api.deepseek.com/v1",
+            "together": "https://api.together.xyz/v1",
+            "fireworks": "https://api.fireworks.ai/inference/v1",
+            "perplexity": "https://api.perplexity.ai",
+        }
+        return urls.get(self.provider, "https://api.openai.com/v1")
+
+    @property
+    def resolved_embedding_base_url(self) -> str:
+        if self.embedding_base_url:
+            return self.embedding_base_url
+        if self.provider in ["gemini", "groq", "deepseek", "together", "fireworks", "perplexity"]:
+            return self.resolved_base_url
+        return "https://api.openai.com/v1"
+
+    @property
+    def resolved_embedding_model(self) -> str:
+        if self.provider == "gemini":
+            return "text-embedding-004"
+        if self.provider == "ollama":
+            return "nomic-embed-text"
+        return self.embedding_model
+
+    @property
+    def supports_native_embeddings(self) -> bool:
+        return self.provider in ["openai", "openrouter", "ollama", "gemini", "together", "fireworks"]
 
 
 class Settings(BaseSettings):
